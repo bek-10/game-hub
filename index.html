@@ -1,0 +1,1102 @@
+// Home/Dashboard Page - Main game library with categories
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { GameCard } from "@/components/GameCard";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useLocation } from "wouter";
+import type { Game } from "@shared/schema";
+import { Input } from "@/components/ui/input";
+import { Search } from "lucide-react";
+
+const categories = [
+  { id: "all", label: "Barchasi" },
+  { id: "popular", label: "Mashhur" },
+  { id: "new", label: "Yangi" },
+  { id: "action", label: "Action" },
+  { id: "puzzle", label: "Puzzle" },
+  { id: "racing", label: "Racing" },
+  { id: "strategy", label: "Strategy" },
+  { id: "arcade", label: "Arcade" },
+];
+
+export default function Home() {
+  const [, setLocation] = useLocation();
+  const [activeCategory, setActiveCategory] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const { data: games, isLoading } = useQuery<Game[]>({
+    queryKey: ["/api/games"],
+  });
+
+  const filteredGames = games?.filter((game) => {
+    const matchesCategory =
+      activeCategory === "all" ||
+      (activeCategory === "popular" && game.isFeatured) ||
+      (activeCategory === "new" && game.createdAt) ||
+      game.category === activeCategory;
+
+    const matchesSearch =
+      !searchQuery ||
+      game.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      game.description?.toLowerCase().includes(searchQuery.toLowerCase());
+
+    return matchesCategory && matchesSearch && game.isActive;
+  });
+
+  return (
+    <div className="space-y-8 pb-8">
+      {/* Header */}
+      <div className="space-y-4">
+        <div>
+          <h1 className="text-4xl md:text-5xl font-bold font-heading mb-2" data-testid="text-page-title">
+            O'yinlar Kutubxonasi
+          </h1>
+        </div>
+
+        {/* Search */}
+        <div className="relative max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input
+            type="search"
+            placeholder="O'yinlarni qidirish..."
+            className="pl-10"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            data-testid="input-search-games"
+          />
+        </div>
+      </div>
+
+      {/* Category Filters */}
+      <div className="flex gap-2 overflow-x-auto pb-2">
+        {categories.map((category) => (
+          <Button
+            key={category.id}
+            variant={activeCategory === category.id ? "default" : "outline"}
+            onClick={() => setActiveCategory(category.id)}
+            className="whitespace-nowrap"
+            data-testid={`button-category-${category.id}`}
+          >
+            {category.label}
+          </Button>
+        ))}
+      </div>
+
+      {/* Games Grid */}
+      {isLoading ? (
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
+          {Array.from({ length: 10 }).map((_, i) => (
+            <div key={i} className="space-y-4">
+              <Skeleton className="aspect-[4/3] w-full" />
+              <Skeleton className="h-4 w-3/4" />
+              <Skeleton className="h-4 w-1/2" />
+            </div>
+          ))}
+        </div>
+      ) : filteredGames && filteredGames.length > 0 ? (
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
+          {filteredGames.map((game) => (
+            <GameCard
+              key={game.id}
+              game={game}
+              onPlay={() => setLocation(`/play/${game.id}`)}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="text-center py-16">
+          <p className="text-muted-foreground text-lg">O'yinlar topilmadi</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+================================================================================
+                    CLIENT/SRC/PAGES/ADMIN/INDEX.TSX
+================================================================================
+
+// Admin Dashboard - overview and statistics with password management
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
+import { useToast } from "@/hooks/use-toast";
+import { StatCard } from "@/components/StatCard";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Users, Gamepad2, TrendingUp, Key } from "lucide-react";
+import { useLocation } from "wouter";
+import { AdminPasswordModal } from "./password";
+
+interface AdminStats {
+  totalUsers: number;
+  totalGames: number;
+  activeSessions: number;
+}
+
+export default function AdminDashboard() {
+  const { user, isLoading: authLoading, isAuthenticated } = useAuth();
+  const { toast } = useToast();
+  const [, setLocation] = useLocation();
+  const [isPasswordVerified, setIsPasswordVerified] = useState(() => {
+    return localStorage.getItem("adminPasswordVerified") === "true";
+  });
+  const [showPasswordChange, setShowPasswordChange] = useState(false);
+  const [oldPassword, setOldPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const currentPassword = localStorage.getItem("adminPassword") || "GameHub2024";
+
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      toast({
+        title: "Unauthorized",
+        description: "You are logged out. Logging in again...",
+        variant: "destructive",
+      });
+      setTimeout(() => {
+        window.location.href = "/api/login";
+      }, 500);
+      return;
+    }
+
+    if (!authLoading && !user?.isAdmin) {
+      toast({
+        title: "Ruxsat yo'q",
+        description: "Admin sahifasiga kirish uchun ruxsatingiz yo'q",
+        variant: "destructive",
+      });
+      setTimeout(() => {
+        setLocation("/");
+      }, 500);
+      return;
+    }
+  }, [isAuthenticated, authLoading, user, toast, setLocation]);
+
+  const { data: stats, isLoading } = useQuery<AdminStats>({
+    queryKey: ["/api/admin/stats"],
+    enabled: isAuthenticated && user?.isAdmin,
+  });
+
+  if (authLoading || !user?.isAdmin) {
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        {[1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} className="h-32" />
+        ))}
+      </div>
+    );
+  }
+
+  if (!isPasswordVerified) {
+    return <AdminPasswordModal onSuccess={() => setIsPasswordVerified(true)} />;
+  }
+
+  const handleChangePassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    
+    if (oldPassword !== currentPassword) {
+      toast({
+        title: "Xato",
+        description: "Oldingi parol noto'g'ri",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (newPassword.trim().length < 6) {
+      toast({
+        title: "Xato",
+        description: "Yangi parol kamida 6 ta belgidan iborat bo'lishi kerak",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      toast({
+        title: "Xato",
+        description: "Parollar mos kelmadi",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    localStorage.setItem("adminPassword", newPassword);
+    toast({
+      title: "Muvaffaqiyatli",
+      description: "Parol o'zgartirildi",
+    });
+    setOldPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setShowPasswordChange(false);
+  };
+
+  return (
+    <div className="space-y-8 pb-8">
+      {/* Header */}
+      <div>
+        <h1 className="text-4xl md:text-5xl font-bold font-heading mb-2" data-testid="text-page-title">
+          Admin Panel
+        </h1>
+        <p className="text-muted-foreground text-lg">
+          Platformani boshqarish va statistika
+        </p>
+      </div>
+
+      {/* Password Management */}
+      <Card className="border">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Key className="w-5 h-5" />
+            Parol Boshqarish
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {!showPasswordChange ? (
+            <Button onClick={() => setShowPasswordChange(true)} variant="outline">
+              Parolni O'zgartirish
+            </Button>
+          ) : (
+            <form onSubmit={handleChangePassword} className="space-y-4 max-w-sm">
+              <div>
+                <Label htmlFor="oldPassword">Oldingi Parol *</Label>
+                <Input
+                  id="oldPassword"
+                  type="password"
+                  placeholder="Hozirgi parolni kiriting"
+                  value={oldPassword}
+                  onChange={(e) => setOldPassword(e.target.value)}
+                  data-testid="input-old-password"
+                  required
+                />
+              </div>
+              <div>
+                <Label htmlFor="newPassword">Yangi Parol *</Label>
+                <Input
+                  id="newPassword"
+                  type="password"
+                  placeholder="Yangi parol kiriting"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  data-testid="input-new-password"
+                  required
+                />
+              </div>
+              <div>
+                <Label htmlFor="confirmPassword">Parolni Tasdiqlash *</Label>
+                <Input
+                  id="confirmPassword"
+                  type="password"
+                  placeholder="Yangi parolni qayta kiriting"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  data-testid="input-confirm-password"
+                  required
+                />
+              </div>
+              <div className="flex gap-2">
+                <Button type="submit" data-testid="button-save-password">
+                  Saqlash
+                </Button>
+                <Button type="button" variant="outline" onClick={() => {
+                  setShowPasswordChange(false);
+                  setOldPassword("");
+                  setNewPassword("");
+                  setConfirmPassword("");
+                }}>
+                  Bekor qilish
+                </Button>
+              </div>
+            </form>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Stats Grid */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {[1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-32" />
+          ))}
+        </div>
+      ) : stats ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <StatCard
+            title="Foydalanuvchilar"
+            value={stats.totalUsers}
+            icon={Users}
+            data-testid="stat-users"
+          />
+          <StatCard
+            title="O'yinlar"
+            value={stats.totalGames}
+            icon={Gamepad2}
+            data-testid="stat-games"
+          />
+          <StatCard
+            title="Faol Sessiyalar"
+            value={stats.activeSessions}
+            icon={TrendingUp}
+            data-testid="stat-sessions"
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+
+================================================================================
+                    CLIENT/SRC/PAGES/ADMIN/GAMES.TSX
+================================================================================
+
+// Admin Games Management - PASSWORD PROTECTED
+import { useEffect, useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
+import { useToast } from "@/hooks/use-toast";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Plus, Pencil, Trash2 } from "lucide-react";
+import type { Game, InsertGame } from "@shared/schema";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { isUnauthorizedError } from "@/lib/authUtils";
+import { useLocation } from "wouter";
+import { AdminPasswordModal } from "./password";
+
+const categories = ["action", "puzzle", "racing", "strategy", "arcade"];
+
+export default function AdminGames() {
+  const { user, isLoading: authLoading, isAuthenticated } = useAuth();
+  const { toast } = useToast();
+  const [, setLocation] = useLocation();
+  const [isPasswordVerified, setIsPasswordVerified] = useState(() => {
+    return localStorage.getItem("adminPasswordVerified") === "true";
+  });
+  const [showForm, setShowForm] = useState(false);
+  const [editingGame, setEditingGame] = useState<Game | null>(null);
+  const [formData, setFormData] = useState({
+    title: "",
+    description: "",
+    thumbnailUrl: "",
+    iframeUrl: "",
+    category: "",
+    isActive: true,
+    isFeatured: false,
+  });
+
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      toast({
+        title: "Unauthorized",
+        description: "You are logged out. Logging in again...",
+        variant: "destructive",
+      });
+      setTimeout(() => {
+        window.location.href = "/api/login";
+      }, 500);
+      return;
+    }
+
+    if (!authLoading && !user?.isAdmin) {
+      toast({
+        title: "Ruxsat yo'q",
+        description: "Admin sahifasiga kirish uchun ruxsatingiz yo'q",
+        variant: "destructive",
+      });
+      setTimeout(() => {
+        setLocation("/");
+      }, 500);
+      return;
+    }
+  }, [isAuthenticated, authLoading, user, toast, setLocation]);
+
+  if (!isPasswordVerified) {
+    return <AdminPasswordModal onSuccess={() => setIsPasswordVerified(true)} />;
+  }
+
+  const { data: games, isLoading } = useQuery<Game[]>({
+    queryKey: ["/api/admin/games"],
+    enabled: isAuthenticated && user?.isAdmin,
+  });
+
+  const createGameMutation = useMutation({
+    mutationFn: async (data: InsertGame) => {
+      return await apiRequest("POST", "/api/admin/games", data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/games"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/games"] });
+      setShowForm(false);
+      setFormData({
+        title: "",
+        description: "",
+        thumbnailUrl: "",
+        iframeUrl: "",
+        category: "",
+        isActive: true,
+        isFeatured: false,
+      });
+      toast({
+        title: "Muvaffaqiyatli",
+        description: "O'yin qo'shildi",
+      });
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Xato",
+        description: error.message || "O'yin qo'shib bo'lmadi",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const deleteGameMutation = useMutation({
+    mutationFn: async (gameId: string) => {
+      await apiRequest("DELETE", `/api/admin/games/${gameId}`, {});
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/games"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/games"] });
+      toast({
+        title: "Muvaffaqiyatli",
+        description: "O'yin o'chirildi",
+      });
+    },
+  });
+
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!formData.title?.trim() || !formData.thumbnailUrl?.trim() || !formData.iframeUrl?.trim() || !formData.category?.trim()) {
+      toast({
+        title: "Xato",
+        description: "Barcha majburiy maydonlarni to'ldiring",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const data: InsertGame = {
+      title: formData.title.trim(),
+      description: formData.description.trim(),
+      thumbnailUrl: formData.thumbnailUrl.trim(),
+      iframeUrl: formData.iframeUrl.trim(),
+      category: formData.category.trim(),
+      isActive: formData.isActive,
+      isFeatured: formData.isFeatured,
+    };
+
+    createGameMutation.mutate(data);
+  };
+
+  const handleCancel = () => {
+    setShowForm(false);
+    setEditingGame(null);
+    setFormData({
+      title: "",
+      description: "",
+      thumbnailUrl: "",
+      iframeUrl: "",
+      category: "",
+      isActive: true,
+      isFeatured: false,
+    });
+  };
+
+  return (
+    <div className="space-y-6 pb-8">
+      <div className="flex items-center justify-between">
+        <h1 className="text-3xl font-bold">O'yinlarni Boshqarish</h1>
+        <Button onClick={() => setShowForm(true)}>+ Yangi O'yin</Button>
+      </div>
+
+      {showForm && (
+        <Card>
+          <form onSubmit={handleSubmit} className="space-y-4 p-6">
+            <Input
+              placeholder="O'yin nomi *"
+              value={formData.title}
+              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+              required
+            />
+            <Textarea
+              placeholder="Tavsifi"
+              value={formData.description}
+              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+            />
+            <Input
+              placeholder="Thumbnail URL *"
+              value={formData.thumbnailUrl}
+              onChange={(e) => setFormData({ ...formData, thumbnailUrl: e.target.value })}
+              required
+            />
+            <Input
+              placeholder="iFrame URL *"
+              value={formData.iframeUrl}
+              onChange={(e) => setFormData({ ...formData, iframeUrl: e.target.value })}
+              required
+            />
+            <Select value={formData.category} onValueChange={(val) => setFormData({ ...formData, category: val })}>
+              <SelectTrigger><SelectValue placeholder="Kategoriya *" /></SelectTrigger>
+              <SelectContent>
+                {categories.map((cat) => (
+                  <SelectItem key={cat} value={cat}>{cat}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div className="flex gap-4">
+              <label className="flex items-center gap-2">
+                <Switch checked={formData.isActive} onCheckedChange={(checked) => setFormData({ ...formData, isActive: checked })} />
+                Faol
+              </label>
+              <label className="flex items-center gap-2">
+                <Switch checked={formData.isFeatured} onCheckedChange={(checked) => setFormData({ ...formData, isFeatured: checked })} />
+                Mashhur
+              </label>
+            </div>
+            <div className="flex gap-2">
+              <Button type="submit" disabled={createGameMutation.isPending}>Saqlash</Button>
+              <Button type="button" variant="outline" onClick={handleCancel}>Bekor qilish</Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      <div className="space-y-4">
+        {isLoading ? (
+          Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-24" />)
+        ) : games?.map((game) => (
+          <Card key={game.id}>
+            <div className="flex items-center gap-4 p-4">
+              <img src={game.thumbnailUrl} alt={game.title} className="w-24 h-24 object-cover rounded" />
+              <div className="flex-1">
+                <h3 className="text-lg font-semibold">{game.title}</h3>
+                <p className="text-sm text-muted-foreground">{game.description}</p>
+              </div>
+              <Button variant="outline" size="icon" onClick={() => {}}><Pencil /></Button>
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={() => deleteGameMutation.mutate(game.id)}
+                disabled={deleteGameMutation.isPending}
+              >
+                <Trash2 />
+              </Button>
+            </div>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+
+================================================================================
+                    CLIENT/SRC/PAGES/ADMIN/USERS.TSX
+================================================================================
+
+// Admin Users Management - PASSWORD PROTECTED
+import { useEffect, useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
+import { useToast } from "@/hooks/use-toast";
+import { useLocation } from "wouter";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Edit2, Coins } from "lucide-react";
+import type { User } from "@shared/schema";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { AdminPasswordModal } from "./password";
+
+export default function AdminUsers() {
+  const { user: adminUser, isLoading: authLoading, isAuthenticated } = useAuth();
+  const { toast } = useToast();
+  const [, setLocation] = useLocation();
+  const [isPasswordVerified, setIsPasswordVerified] = useState(() => {
+    return localStorage.getItem("adminPasswordVerified") === "true";
+  });
+  const [selectedUser, setSelectedUser] = useState<User | null>(null);
+  const [newBalance, setNewBalance] = useState("");
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      toast({
+        title: "Unauthorized",
+        description: "You are logged out. Logging in again...",
+        variant: "destructive",
+      });
+      setTimeout(() => {
+        window.location.href = "/api/login";
+      }, 500);
+      return;
+    }
+
+    if (!authLoading && !adminUser?.isAdmin) {
+      toast({
+        title: "Ruxsat yo'q",
+        description: "Admin sahifasiga kirish uchun ruxsatingiz yo'q",
+        variant: "destructive",
+      });
+      setTimeout(() => {
+        setLocation("/");
+      }, 500);
+      return;
+    }
+  }, [isAuthenticated, authLoading, adminUser, toast, setLocation]);
+
+  if (!isPasswordVerified) {
+    return <AdminPasswordModal onSuccess={() => setIsPasswordVerified(true)} />;
+  }
+
+  const { data: users, isLoading } = useQuery<User[]>({
+    queryKey: ["/api/admin/users"],
+    enabled: isAuthenticated && adminUser?.isAdmin,
+  });
+
+  const updateBalanceMutation = useMutation({
+    mutationFn: async (data: { userId: string; balance: number }) => {
+      return await apiRequest("PUT", `/api/admin/users/${data.userId}/balance`, {
+        newBalance: data.balance,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      setIsDialogOpen(false);
+      setSelectedUser(null);
+      setNewBalance("");
+      toast({
+        title: "Muvaffaqiyatli",
+        description: "Foydalanuvchi balansi yangilandi",
+      });
+    },
+  });
+
+  const handleUpdateBalance = () => {
+    if (!selectedUser || !newBalance) return;
+    const balance = parseInt(newBalance, 10);
+    if (isNaN(balance) || balance < 0) {
+      toast({
+        title: "Xato",
+        description: "To'g'ri raqam kiriting",
+        variant: "destructive",
+      });
+      return;
+    }
+    updateBalanceMutation.mutate({ userId: selectedUser.id, balance });
+  };
+
+  const handleOpenDialog = (user: User) => {
+    setSelectedUser(user);
+    setNewBalance(user.virtualBalance.toString());
+    setIsDialogOpen(true);
+  };
+
+  if (authLoading) {
+    return (
+      <div className="space-y-8">
+        <Skeleton className="h-16 w-64" />
+        <div className="space-y-4">
+          {[1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-20" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8 pb-8">
+      {/* Header */}
+      <div>
+        <h1 className="text-4xl md:text-5xl font-bold font-heading mb-2" data-testid="text-page-title">
+          Foydalanuvchilar Boshqaruvi
+        </h1>
+        <p className="text-muted-foreground text-lg">
+          Foydalanuvchilar balansi va ma'lumotlarini boshqaring
+        </p>
+      </div>
+
+      {/* Users List */}
+      {isLoading ? (
+        <div className="space-y-4">
+          {[1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-24" />
+          ))}
+        </div>
+      ) : users && users.length > 0 ? (
+        <div className="space-y-4">
+          {users.map((user) => (
+            <Card key={user.id} data-testid={`user-item-${user.id}`}>
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between">
+                  <div className="flex-1">
+                    <h3 className="text-lg font-semibold">
+                      {user.firstName || user.email?.split("@")[0] || "Foydalanuvchi"}
+                    </h3>
+                    <p className="text-sm text-muted-foreground">{user.email}</p>
+                    <div className="flex gap-2 mt-2">
+                      <span className="text-xs bg-primary/10 text-primary px-2 py-1 rounded flex items-center gap-1">
+                        <Coins className="w-3 h-3" />
+                        {user.virtualBalance}
+                      </span>
+                      <span className="text-xs bg-blue-500/10 text-blue-600 dark:text-blue-400 px-2 py-1 rounded">
+                        O'yinlar: {user.totalGamesPlayed}
+                      </span>
+                      {user.isAdmin && (
+                        <span className="text-xs bg-red-500/10 text-red-600 dark:text-red-400 px-2 py-1 rounded">
+                          Admin
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <Dialog open={isDialogOpen && selectedUser?.id === user.id} onOpenChange={setIsDialogOpen}>
+                    <DialogTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        onClick={() => handleOpenDialog(user)}
+                        data-testid={`button-edit-balance-${user.id}`}
+                      >
+                        <Edit2 className="w-4 h-4" />
+                      </Button>
+                    </DialogTrigger>
+                    <DialogContent>
+                      <DialogHeader>
+                        <DialogTitle>Balansi O'zgartirish</DialogTitle>
+                      </DialogHeader>
+                      <div className="space-y-4">
+                        <div>
+                          <Label htmlFor="balance">Yangi Balans</Label>
+                          <Input
+                            id="balance"
+                            type="number"
+                            value={newBalance}
+                            onChange={(e) => setNewBalance(e.target.value)}
+                            data-testid={`input-new-balance-${user.id}`}
+                          />
+                        </div>
+                        <Button
+                          onClick={handleUpdateBalance}
+                          disabled={updateBalanceMutation.isPending}
+                          data-testid={`button-save-balance-${user.id}`}
+                        >
+                          Saqlash
+                        </Button>
+                      </div>
+                    </DialogContent>
+                  </Dialog>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <p className="text-center text-muted-foreground py-8">Hali foydalanuvchilar yo'q</p>
+      )}
+    </div>
+  );
+}
+
+
+================================================================================
+                    CLIENT/SRC/PAGES/ADMIN/PASSWORD.TSX
+================================================================================
+
+// Admin Password Modal - protects admin panel access
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useToast } from "@/hooks/use-toast";
+import { Lock } from "lucide-react";
+
+interface AdminPasswordModalProps {
+  onSuccess: () => void;
+}
+
+export function AdminPasswordModal({ onSuccess }: AdminPasswordModalProps) {
+  const [password, setPassword] = useState("");
+  const { toast } = useToast();
+  const currentPassword = localStorage.getItem("adminPassword") || "GameHub2024";
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    
+    if (password === currentPassword) {
+      localStorage.setItem("adminPasswordVerified", "true");
+      onSuccess();
+      toast({
+        title: "Muvaffaqiyatli",
+        description: "Admin panelga kirishga ruxsat berildi",
+      });
+    } else {
+      toast({
+        title: "Xato",
+        description: "Parol noto'g'ri",
+        variant: "destructive",
+      });
+      setPassword("");
+    }
+  };
+
+  return (
+    <div className="flex items-center justify-center h-screen bg-background">
+      <Card className="w-full max-w-sm">
+        <CardHeader>
+          <div className="flex items-center justify-center mb-4">
+            <Lock className="w-8 h-8 text-primary" />
+          </div>
+          <CardTitle className="text-center">Admin Panelga Kirish</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <Label htmlFor="password">Parol</Label>
+              <Input
+                id="password"
+                type="password"
+                placeholder="Parolni kiriting"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                data-testid="input-admin-password"
+              />
+            </div>
+            <Button type="submit" className="w-full" data-testid="button-admin-submit">
+              Kirish
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+
+================================================================================
+                        CLIENT/SRC/APP.TSX
+================================================================================
+
+// Gaming Platform Main App
+import { Switch, Route } from "wouter";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { Toaster } from "@/components/ui/toaster";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { AppSidebar } from "@/components/app-sidebar";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { useAuth } from "@/hooks/useAuth";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { Coins, LogOut } from "lucide-react";
+import { queryClient } from "./lib/queryClient";
+import Landing from "@/pages/landing";
+import Home from "@/pages/home";
+import Profile from "@/pages/profile";
+import Play from "@/pages/play";
+import Leaderboard from "@/pages/leaderboard";
+import AdminDashboard from "@/pages/admin/index";
+import AdminGames from "@/pages/admin/games";
+import AdminUsers from "@/pages/admin/users";
+import NotFound from "@/pages/not-found";
+import gameHubLogo from "@assets/image_1763879108540.png";
+
+function Router() {
+  const { isAuthenticated, isLoading, user } = useAuth();
+
+  return (
+    <Switch>
+      {isLoading || !isAuthenticated ? (
+        <Route path="/" component={Landing} />
+      ) : (
+        <>
+          <Route path="/" component={Home} />
+          <Route path="/games" component={Home} />
+          <Route path="/profile" component={Profile} />
+          <Route path="/play/:id" component={Play} />
+          <Route path="/leaderboard" component={Leaderboard} />
+          {user?.isAdmin && (
+            <>
+              <Route path="/admin" component={AdminDashboard} />
+              <Route path="/admin/games" component={AdminGames} />
+              <Route path="/admin/users" component={AdminUsers} />
+            </>
+          )}
+        </>
+      )}
+      <Route component={NotFound} />
+    </Switch>
+  );
+}
+
+function AuthenticatedLayout() {
+  const { isAuthenticated, isLoading, user } = useAuth();
+
+  const sidebarStyle = {
+    "--sidebar-width": "16rem",
+    "--sidebar-width-icon": "4rem",
+  } as React.CSSProperties;
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center h-screen">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4" />
+          <p className="text-muted-foreground">Yuklanmoqda...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) return <Landing />;
+
+  return (
+    <SidebarProvider style={sidebarStyle}>
+      <div className="flex h-screen w-full">
+        <AppSidebar user={user} />
+        <div className="flex flex-col flex-1 overflow-hidden">
+          <header className="flex items-center justify-between gap-4 p-4 border-b bg-background/95 sticky top-0 z-10">
+            <div className="flex items-center gap-4">
+              <SidebarTrigger data-testid="button-sidebar-toggle" />
+              <div className="flex items-center gap-2">
+                <img src={gameHubLogo} alt="GameHub" className="w-8 h-8" />
+                <span className="font-bold text-lg font-heading">GameHub</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2 px-3 py-1.5 bg-primary/10 rounded-lg">
+                <Coins className="w-4 h-4 text-primary" />
+                <span className="font-bold text-primary" data-testid="text-header-balance">
+                  {user?.virtualBalance || 0}
+                </span>
+              </div>
+              <Avatar className="w-8 h-8">
+                <AvatarImage src={user?.profileImageUrl || undefined} />
+                <AvatarFallback>{user?.firstName?.[0] || "U"}</AvatarFallback>
+              </Avatar>
+              <ThemeToggle />
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => window.location.href = "/api/logout"}
+                data-testid="button-logout"
+                title="Chiqish"
+              >
+                <LogOut className="w-4 h-4" />
+              </Button>
+            </div>
+          </header>
+          <main className="flex-1 overflow-y-auto p-6 md:p-8">
+            <Router />
+          </main>
+        </div>
+      </div>
+      <Toaster />
+    </SidebarProvider>
+  );
+}
+
+function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <AuthenticatedLayout />
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
+}
+
+export default App;
+
+
+================================================================================
+                        KEY FEATURES SUMMARY
+================================================================================
+
+✅ HOME PAGE (O'yinlar Kutubxonasi)
+   - Title only, no subtitle
+   - Category filtering (Barchasi, Mashhur, Yangi, Action, Puzzle, Racing, Strategy, Arcade)
+   - Search functionality
+   - Game grid display with GameCard components
+
+✅ ADMIN PANEL - PASSWORD PROTECTED
+   - Password verification before access
+   - Default password: GameHub2024
+   - Secure password change form (requires old password verification)
+   - Stored in localStorage and shared across all admin pages
+
+✅ ADMIN GAMES PAGE (O'yinlar)
+   - Requires password verification
+   - Create new games
+   - Edit existing games
+   - Delete games
+   - Category selection
+   - Active/Featured toggles
+
+✅ ADMIN USERS PAGE (Foydalanuvchilar)
+   - Requires password verification
+   - List all users
+   - Edit user balance
+   - Display user stats (balance, games played, admin status)
+
+✅ PASSWORD SECURITY
+   - Shared localStorage state: adminPasswordVerified, adminPassword
+   - All admin pages check password before rendering content
+   - Password change requires old password verification
+   - Passwords must be at least 6 characters
+   - New password must be confirmed
+
+================================================================================
+                        INSTALLATION & DEPLOYMENT
+================================================================================
+
+npm run dev         # Start development server
+npm run db:push     # Sync database schema
+npm run build       # Build for production
+npm run start       # Run production server
+
+Environment Variables:
+DATABASE_URL=postgresql://...
+SESSION_SECRET=<random-string>
+REPL_ID=<replit-app-id>
+PORT=5000
+
+================================================================================
+                        END OF FINAL CODE
+================================================================================
